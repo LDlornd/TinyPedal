@@ -840,10 +840,12 @@ class TyreStrategyPlanner(BaseEditor):
         tyre_plan.setShowGrid(False)
 
         tyre_plan.setColumnCount(len(HEADER_TYREPLAN))
-        tyre_plan.setHorizontalHeaderLabels([option_label(header) for header in HEADER_TYREPLAN])
+        header_labels = [option_label(header, context="tyre_plan") for header in HEADER_TYREPLAN]
+        tyre_plan.setHorizontalHeaderLabels(header_labels)
 
         tyre_plan.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
-        tyre_plan.setColumnWidth(4, UIScaler.size(5))
+        header_width = tyre_plan.fontMetrics().horizontalAdvance(header_labels[4]) + UIScaler.pixel(12)
+        tyre_plan.setColumnWidth(4, max(UIScaler.size(5), header_width))
 
         tyre_plan.setContextMenuPolicy(Qt.CustomContextMenu)
         tyre_plan.customContextMenuRequested.connect(self.open_context_menu_tyre_table)

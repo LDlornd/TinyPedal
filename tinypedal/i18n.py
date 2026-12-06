@@ -16,38 +16,62 @@ def tr(text: str) -> str:
     return text if _language == "en" else TEXT.get(text, text)
 
 
-def option_label(name: str) -> str:
-    """格式化配置标签，原始英文键仍可用于搜索及核对。"""
+def option_label(name: str, context: str = "") -> str:
+    """翻译标签；context 用于区分同名表头，英文模式返回原文。"""
     if _language == "en":
         return name
+    if name in LABEL_CONTEXTS.get(context, {}):
+        return LABEL_CONTEXTS[context][name]
     if name in TEXT:
         return TEXT[name]
-    return "".join(WORDS.get(word.lower(), word) for word in name.split())
+    words = name.split()
+    # 配置键先写属性、后写对象；中文标签将对象放在前面。
+    for prefix, label in LABEL_PROPERTIES.items():
+        if name.lower().startswith(prefix + " "):
+            return _translate_label_words(words[len(prefix.split()):]) + label
+    return _translate_label_words(words)
+
+
+def _translate_label_words(words: list[str]) -> str:
+    """优先匹配最长术语，避免把侧偏角、进站等概念拆成单词。"""
+    labels = []
+    index = 0
+    while index < len(words):
+        for end in range(len(words), index, -1):
+            phrase = " ".join(words[index:end]).lower()
+            if phrase in PHRASES:
+                labels.append(PHRASES[phrase])
+                index = end
+                break
+        else:
+            labels.append(WORDS.get(words[index].lower(), words[index]))
+            index += 1
+    return "".join(labels)
 
 
 TEXT = {
     "Driving Data Recorder": "驾驶数据记录与导出", "Browse": "浏览",
-    "Driver / nickname": "驾驶者 / 昵称", "Comparison label": "本组对照名称",
-    "Output folder": "输出目录", "Optional setup file": "调教文件（可选）",
+    "Driver / nickname": "车手 / 昵称", "Comparison label": "本组对照名称",
+    "Output folder": "输出目录", "Optional setup file": "调校文件（可选）",
     "Sampling interval": "采样间隔", "Notes": "备注",
     "Start Recording": "开始记录", "Stop Recording": "停止记录",
     "Export Analysis ZIP": "导出分析包 ZIP", "Ready to record": "准备记录",
     "Recording: {0} samples": "正在记录：{0} 条采样",
     "Stopped: {0} samples ({1})": "记录已结束：{0} 条采样（{1}）",
-    "Describe setup changes, tyres, fuel, weather and the handling problem.": "请注明调教变化、轮胎、燃油、天气，以及想改善的驾驶现象。",
+    "Describe setup changes, tyres, fuel, weather and the handling problem.": "请注明调校改动、轮胎、载油量、天气，以及想改善的操控问题。",
     "Recording starts only when requested. Pauses and missing data are not filled with zeros. Closing this window or changing the API stops recording.": "点击开始后才会记录。暂停和缺失数据不会补零；关闭此窗口或切换接口会结束当前记录。",
     "Recording failed. Partial files are kept in the output folder.": "记录失败，已经写入的文件保留在输出目录中。",
     "A recording is already running": "已有一轮记录正在进行。",
-    "Please enter a driver name": "请填写驾驶者名称或昵称。",
+    "Please enter a driver name": "请填写车手名称或昵称。",
     "Please choose an output folder": "请选择输出目录。",
     "Sampling interval must be 10..1000 ms": "采样间隔应为 10–1000 毫秒。",
     "No active telemetry. Start driving and check the API settings.": "没有有效遥测，请进入驾驶并核对接口设置。",
-    "Select a .set or .svm setup file": "请选择 .set 或 .svm 调教文件。",
-    "Setup file must be smaller than 16 MiB": "调教文件应不超过 16 MiB。",
+    "Select a .set or .svm setup file": "请选择 .set 或 .svm 调校文件。",
+    "Setup file must be smaller than 16 MiB": "调校文件应不超过 16 MiB。",
     "Stop a recording before exporting": "请先结束记录，再导出分析包。",
     "Use a .zip filename": "请使用 .zip 扩展名保存分析包。",
     "user_stopped": "手动结束", "window_closed": "记录窗口已关闭",
-    "api_stopped": "接口已停止或切换", "context_changed": "赛道、车辆或驾驶者发生变化",
+    "api_stopped": "接口已停止或切换", "context_changed": "赛道、车辆或车手发生变化",
     "failed": "记录失败",
     "Track Length": "赛道长度（米，人工填写）",
     "Steering Range": "方向盘总转角（度，人工填写）",
@@ -93,10 +117,10 @@ TEXT = {
     "Scale: {0}{1}": "缩放：{0}{1}", "About {0}": "关于 {0}",
     "Spectating: <b>{0}</b>": "观战：<b>{0}</b>", "Playback Volume: {0}%": "播报音量：{0}%",
     "Key Binding - {0}": "快捷键绑定 - {0}", "{0} Keybinding": "{0} 快捷键绑定",
-    "Version {0}": "版本 {0}", "Changes: {0}": "变更：{0}",
-    "Pits: {0}": "进站：{0}", "Stints: {0}": "驾驶段：{0}",
+    "Version {0}": "版本 {0}", "Changes: {0}": "换胎次数：{0}",
+    "Pits: {0}": "进站次数：{0}", "Stints: {0}": "行驶段数：{0}",
     "Stock: {0} / {1}{2}": "库存：{0} / {1}{2}", "Used: {0}": "已使用：{0}",
-    "Time: {0:+.2f}s": "时间：{0:+.2f} 秒", "{0} Name": "{0} 名称",
+    "Time: {0:+.2f}s": "换胎总耗时：{0:+.2f} 秒", "{0} Name": "{0} 名称",
     "Select {0}": "选择 {0}", "Reset {0}": "重置 {0}", "From: <b>{0}</b>": "来源：<b>{0}</b>",
     "Notes saved at:<br><b>{0}</b>": "笔记已保存到：<br><b>{0}</b>",
     "Backup saved as:<br><b>{0}{1}</b>": "备份已保存为：<br><b>{0}{1}</b>",
@@ -119,7 +143,7 @@ TEXT = {
     "Reset <b>{0}</b> data for<br><b>{1}</b> ?<br><br>This cannot be undone!": "重置 <b>{1}</b> 的 <b>{0}</b> 数据吗？<br><br>此操作无法撤销。",
     "Reset <b>{0}</b> lap time for <b>{1}</b>?<br><br>This cannot be undone!": "重置 <b>{1}</b> 的 <b>{0}</b> 圈速吗？<br><br>此操作无法撤销。",
     "{0} data has been reset for<br><b>{1}</b>": "已重置 <b>{1}</b> 的 {0} 数据。",
-    "No {0} data found.<br><br>You can only reset data from active session.": "没有找到 {0} 数据。<br><br>只能重置当前会话的数据。",
+    "No {0} data found.<br><br>You can only reset data from active session.": "没有找到 {0} 数据。<br><br>只能重置当前场次的数据。",
     "Select all {0}s from list?": "选中列表中的全部{0}吗？", "Deselect all {0}s from list?": "取消选中全部{0}吗？",
     "Set position at <b>{0}</b> {1}?": "将位置设为 <b>{0}</b> {1} 吗？",
     "Set speed trap at position <b>{0}</b><br>for <b>{1}</b>?": "将 <b>{1}</b> 的测速点设在 <b>{0}</b> 吗？",
@@ -162,9 +186,9 @@ TEXT = {
     "Lock Overlay": "锁定叠加层位置", "Auto Hide": "自动隐藏",
     "Grid Move": "按网格移动", "VR Compatibility": "VR 兼容模式",
     "Combined Mode": "合并显示模式", "Overlay Combined Mode": "叠加层合并显示",
-    "Reset Data": "重置数据", "Delta Best": "最佳圈时间差",
+    "Reset Data": "重置数据", "Delta Best": "与最佳圈的圈速差",
     "Energy Delta": "能量消耗差", "Fuel Delta": "燃油消耗差",
-    "Consumption History": "消耗历史", "Sector Best": "最佳分段",
+    "Consumption History": "单圈消耗记录", "Sector Best": "最佳计时段成绩",
     "Track Map": "赛道地图", "Restart API": "重启遥测接口",
     "Restart TinyPedal": "重启 TinyPedal", "Show at Startup": "启动时显示窗口",
     "Minimize to Tray": "最小化到托盘", "Remember Position": "记住窗口位置",
@@ -173,13 +197,13 @@ TEXT = {
     "Frequently Asked Questions": "常见问题", "User Guide": "使用指南",
     "Remember API Selection from Preset": "从预设恢复游戏接口选择",
     "Enable Legacy API Selection": "显示旧版游戏接口",
-    "Enable Auto Backup Car Setup": "自动备份车辆调教",
+    "Enable Auto Backup Car Setup": "自动备份车辆调校",
     "Config Telemetry API": "配置遥测接口",
     "Toggle Window Color Theme": "切换窗口配色", "Toggle High DPI Scaling": "切换高 DPI 缩放",
     "High DPI Scaling": "高 DPI 缩放", "Center Horizontally": "水平居中",
     "Center Vertically": "垂直居中", "Reset to Default": "恢复默认值",
     "Fuel Calculator": "燃油计算器", "Tyre Strategy Planner": "轮胎策略规划",
-    "Driver Stats Viewer": "驾驶统计", "Track Map Viewer": "赛道地图查看器",
+    "Driver Stats Viewer": "车手统计", "Track Map Viewer": "赛道地图查看器",
     "Heatmap Editor": "热图编辑器", "Brake Editor": "刹车编辑器",
     "Tyre Compound Editor": "轮胎配方编辑器", "Vehicle Brand Editor": "车辆品牌编辑器",
     "Vehicle Class Editor": "车辆组别编辑器", "Track Info Editor": "赛道信息编辑器",
@@ -190,8 +214,8 @@ TEXT = {
     "Enable Auto Font Offset": "自动调整字体偏移", "Font Offset Vertical Addend": "字体垂直偏移增量",
     "Preset Locked": "预设已锁定", "Spectate Mode Enabled": "观战模式已启用",
     "Global Hotkey Enabled": "全局快捷键已启用", "Global Hotkey Unavailable": "全局快捷键不可用",
-    "Auto Backup Car Setup Enabled": "车辆调教自动备份已启用",
-    "Auto Backup Car Setup Unavailable": "车辆调教自动备份不可用",
+    "Auto Backup Car Setup Enabled": "车辆调校自动备份已启用",
+    "Auto Backup Car Setup Unavailable": "车辆调校自动备份不可用",
     "Pace Notes Playback Enabled": "路书播报已启用", "Checking For Updates...": "正在检查更新…",
     "View Updates On GitHub": "在 GitHub 查看更新", "Dismiss": "关闭通知",
     "  Playback Disabled  ": "  播报已关闭  ", "  Playback Enabled  ": "  播报已启用  ",
@@ -212,12 +236,12 @@ TEXT = {
     "Highlight on Map": "在地图中标出", "Insert": "插入", "Insert Row Above": "在上方插入行",
     "Insert Row Below": "在下方插入行", "Metadata Info": "元数据", "New Pace Notes": "新建路书",
     "New Track Notes": "新建赛道笔记", "Open Pace Notes": "打开路书", "Open Track Notes": "打开赛道笔记",
-    "Pit": "维修区", "Set Pos": "设置位置", "Change Time": "更换耗时", "Compound Type": "轮胎配方",
+    "Pit": "维修区", "Set Pos": "设置位置", "Change Time": "换胎耗时", "Compound Type": "轮胎配方",
     "Delete Row": "删除行", "Duplicate Row": "复制行", "Export As...": "导出为…",
     "Highlight New Tyre": "突出显示新胎", "Insert Above": "在上方插入", "Insert Below": "在下方插入",
     "Maximum Tyres": "轮胎数量上限", "New File": "新建文件", "New Row": "新建行",
-    "Number of Stints": "驾驶段数", "Open File": "打开文件", "Remove Selected": "移除所选",
-    "Restrict Allocation": "限制配额", "Sort By": "排序依据", "Import from": "导入来源",
+    "Number of Stints": "行驶段数", "Open File": "打开文件", "Remove Selected": "移除所选",
+    "Restrict Allocation": "限制轮胎分配", "Sort By": "排序依据", "Import from": "导入来源",
     "JSON file": "JSON 文件", "Batch Offset": "批量偏移", "Batch Replace": "批量替换",
     "Column:": "列：", "Find:": "查找：", "Last Offset:": "上次偏移：", "Last Scale:": "上次缩放：",
     "Match Case": "区分大小写", "Match Whole Word": "匹配完整词", "Replace:": "替换为：", "Scale Mode": "缩放模式",
@@ -234,8 +258,163 @@ TEXT = {
     "Track name": "赛道名称", "Pit entry (m)": "维修区入口（米）", "Pit exit (m)": "维修区出口（米）",
     "Pit speed (m/s)": "维修区限速（米/秒）", "Speed trap (m)": "测速点（米）", "Orient (°)": "朝向（度）",
     "Sunrise": "日出", "Sunset": "日落", "Compound": "轮胎配方", "Vehicle": "车辆", "Class": "组别",
-    "Brand": "品牌", "Heatmap": "热图", "Qualifying": "排位赛", "Race": "比赛", "Hours": "小时",
+    "Brand": "品牌", "Heatmap": "热图", "Qualifying": "排位赛", "Race": "正赛", "Hours": "小时",
     "Finishes": "完赛次数", "Meters": "米", "Liters": "升", "Gallons": "加仑", "Miles": "英里",
+
+    # 仪表名称按实际展示的数据翻译，不按英文名称逐词拼接。
+    "Brake Bias": "制动力分配", "Brake Performance": "制动性能",
+    "Brake Pressure": "制动压力", "Brake Temperature": "刹车温度", "Brake Wear": "刹车磨损",
+    "Class Fields": "各组别参赛车辆", "Cruise": "行驶方位与里程",
+    "Damage Stats": "损伤统计", "Deltabest": "最佳圈速差",
+    "Deltabest Extended": "圈速差（扩展）", "DRS": "DRS（可调尾翼）",
+    "Force": "G 值", "Friction Circle": "摩擦圆",
+    "Fuel Energy Saver": "燃油与能量节省", "Laps And Position": "圈数与名次",
+    "Lap Time History": "圈速记录", "Lift And Coast LED": "收油滑行提示灯",
+    "Onboard Setting": "车载调节", "Pace Notes": "路书", "Pedal": "踏板输入",
+    "Pit Stop Estimate": "进站耗时预估", "Push To Pass": "超车增压（P2P）",
+    "Rake Angle": "车身前倾角", "Relative": "相对车距",
+    "Relative Finish Order": "预计冲线顺序", "Ride Height": "离地间隙",
+    "Roll Angle": "车身侧倾角", "RPM LED": "换挡提示灯",
+    "Sectors": "计时段成绩", "Session": "场次信息",
+    "Slip Angle": "侧偏角", "Slip Ratio": "滑移率", "Speedometer": "车速表",
+    "Steering Angle": "转向角度", "Steering Meter": "转向输入条",
+    "Steering Wheel": "方向盘", "Stint": "行驶段", "Stint History": "行驶段记录",
+    "Suspension Force": "悬架受力", "Suspension Position": "悬架位置",
+    "Suspension Travel": "悬架行程", "Timing": "圈速计时",
+    "Traffic": "赛道车流", "Trailing": "驾驶输入曲线",
+    "Tyre Carcass": "胎体温度", "Tyre Inner Layer": "轮胎内层温度",
+    "Tyre Deflection": "轮胎形变量", "Tyre Load": "轮胎载荷",
+    "Tyre Pressure": "胎压", "Tyre Temperature": "胎面温度", "Tyre Wear": "轮胎磨损",
+    "Virtual Energy": "虚拟能量", "Weight Distribution": "轴荷分配",
+    "Wheel Camber": "车轮外倾角", "Wheel Dimension": "车轮尺寸", "Wheel Toe": "车轮束角",
+
+    # 含条件或单位的标签用整句表达，避免通用词表改变其含义。
+    "Show Steering Angle": "显示方向盘转角", "Manual Steering Range": "手动设置方向盘总转角",
+    "Show Ride Height Difference": "显示前后离地间隙差",
+    "Show Pitstop Duration While Requested Pitstop": "请求进站后显示预计进站耗时",
+    "Show Pitout Prediction While Requested Pitstop": "请求进站后显示出站位置预测",
+    "Show Peak Slip Angle Under Maximum Lateral G": "显示最大横向 G 值时的峰值侧偏角",
+    "Show Turning Radius Under Slip Angle": "显示计入侧偏角的转弯半径",
+    "Show Virtual Energy If Available": "有虚拟能量数据时优先显示",
+    "Show Time Gap From Same Class": "显示与同组别车辆的时间差",
+    "Show Traffic While Off Track": "驶离赛道时显示车流提示",
+    "Show Rubber Coverage While Dry": "干地时显示赛道挂胶率",
+    "Show End Stint Remaining": "显示本段结束时预计剩余胎量",
+    "Minimum Stint Threshold Minutes": "行驶段结束判定的最短时长（分钟）",
+    "Minimum Pitstop Threshold Seconds": "行驶段结束判定的最短停站时间（秒）",
+    "Minimum Tyre Temperature Threshold": "圈速差与稳定性统计的最低胎温",
+    "Wheel Track Front": "前轮距", "Static Height Front": "前轴静态离地间隙",
+    "Static Height Rear": "后轴静态离地间隙", "Wheel Lift Off Threshold": "车轮离地判定阈值",
+    "Minimum Oversteer Slip Angle Difference": "转向过度判定的前后轴侧偏角差阈值",
+    "Minimum Understeer Slip Angle Difference": "转向不足判定的前后轴侧偏角差阈值",
+    "Show Inverted Trailing": "反转曲线滚动方向",
+    "Enable Pit Entry Bias": "按进站入口位置修正节油与节能目标",
+    "Show Live Position Relative To Static Position": "显示相对静态位置的悬架位移",
+    "Show Session Best From Same Class Only": "仅显示同组别的本场最佳圈速",
+    "Session Text Warmup": "热身赛显示文字",
+    "Failure (mm)": "失效厚度（毫米）", "Brake name": "刹车预设名称",
+    "Compound name": "轮胎配方名称", "Heatmap name": "热图名称",
+    "Temperature (Celsius)": "温度（℃）",
+    "Front Left": "左前轮", "Front Right": "右前轮", "Rear Left": "左后轮", "Rear Right": "右后轮",
+
+    # 燃油计算器的数值含义由计算流程确定；能量与电池电量分开表达。
+    "Tank Capacity:": "油箱容量：", "Fuel Consumption:": "每圈油耗：",
+    "Fuel/Energy Ratio:": "燃油/能量消耗比：", "Energy Consumption:": "每圈能量消耗：",
+    "Starting Fuel:": "起步载油量：", "Starting Energy:": "起步可用能量：",
+    "Race Minutes:": "比赛时长：", "Race Laps:": "比赛圈数：",
+    "Formation/Rolling:": "编队圈 / 滚动发车圈数：", "Average Pit Seconds:": "平均每次进站耗时：",
+    "Total Race Fuel:": "全程所需燃油：", "Total Race Energy:": "全程所需能量：",
+    "Total Pit Stops:": "总进站次数：", "Total Race Laps:": "全程总圈数：",
+    "Total Race Minutes:": "全程总时长：", "Max Stint Laps:": "单段最大可跑圈数：",
+    "Max Stint Minutes:": "单段最长可跑时间：", "Final Stint Laps:": "最后一段圈数：",
+    "End Stint Fuel:": "每段结束时剩余燃油：", "End Stint Energy:": "每段结束时剩余能量：",
+    "One Less Pit Stop:": "少进站一次的目标每圈消耗：", "Average Refilling:": "平均每次补充量：",
+    "Brake Pad Thickness:": "刹车片有效厚度：", "Millimeter Wear Per Lap:": "每圈磨损厚度：",
+    "Starting Tyre Life:": "起步剩余胎量：", "Starting Pad Life:": "起步刹车片剩余寿命：",
+    "Lifespan Laps:": "预计可用圈数：", "Percent Wear Per Lap:": "每圈磨损比例：",
+    "Lifespan Minutes:": "预计可用时间：", "Percent Wear Per Stint:": "每段磨损比例：",
+    "Lifespan Stints:": "预计可用行驶段数：",
+}
+
+# 同名表头在不同工具中可能对应不同数据，调用方显式指定用途。
+LABEL_CONTEXTS = {
+    "fuel_history": {
+        "Lap": "圈次", "Stint": "本段圈数", "Time": "圈速",
+        "Fuel(L)": "油耗(L)", "Fuel(gal)": "油耗(gal)", "NRG(%)": "能耗(%)",
+        "Tank(L)": "油箱容量(L)", "Tank(gal)": "油箱容量(gal)",
+        "F/Ratio": "油能比", "Drain(%)": "耗电(%)", "Regen(%)": "回收(%)",
+        "B/Net(%)": "净电量变化(%)", "Tyre F(%)": "前胎磨损(%)", "Tyre R(%)": "后胎磨损(%)",
+        "Pad F(mm)": "前刹车磨损(mm)", "Pad R(mm)": "后刹车磨损(mm)",
+    },
+    "driver_stats": {"PB": "个人最佳圈速", "Qualifying": "排位最佳圈速", "Race": "正赛最佳圈速"},
+    "tyre_plan": {"Change": "换胎耗时（秒）"},
+}
+
+LABEL_PROPERTIES = {
+    "font color": "文字颜色", "background color": "背景颜色", "warning color": "警告颜色",
+    "decimal places": "小数位数", "display order": "显示顺序",
+    "caption text": "标题文字", "prefix": "前缀", "suffix": "后缀",
+}
+
+# 这里仅收录在配置键中使用、含义明确的词组。完整标签仍由 TEXT 优先处理。
+PHRASES = {
+    "brake bias": "制动力分配", "baseline bias delta": "相对基准制动力分配的偏差",
+    "brake migration": "动态制动力分配", "brake pressure": "制动压力",
+    "brake input": "刹车输入", "brake failure": "刹车失效", "brake pad": "刹车片",
+    "braking rate": "制动减速度", "off brake": "松开刹车",
+    "slip angle difference": "前后轴侧偏角差", "slip angle": "侧偏角", "slip ratio": "滑移率",
+    "neutral steer": "中性转向", "neutral slip angle": "中性转向侧偏角",
+    "wheel lock": "车轮抱死", "wheel slip": "车轮打滑", "wheel lift off": "车轮离地",
+    "flat spot": "轮胎磨平", "tyre load": "轮胎载荷", "tyre pressure": "胎压",
+    "tyre temperature": "胎温", "tyre carcass": "胎体", "inner layer": "内层",
+    "tyre compound": "轮胎配方", "tyre deflection": "轮胎形变量",
+    "ride height difference": "前后离地间隙差", "ride height": "离地间隙",
+    "rake angle": "车身前倾角", "negative rake": "负前倾角", "roll angle": "车身侧倾角",
+    "steering wheel": "方向盘", "steering angle": "方向盘转角", "steering range": "方向盘总转角",
+    "steering ratio": "转向传动比", "front wheel angle": "前轮转角", "wheel track": "轮距",
+    "ackermann percentage": "阿克曼比例", "yaw rate": "横摆角速度",
+    "turning radius": "转弯半径", "osculating radius": "瞬时曲率半径",
+    "suspension force": "悬架受力", "suspension position": "悬架位置",
+    "suspension travel": "悬架行程", "unsprung weight": "簧下质量", "static weight": "静态车重",
+    "bump travel": "压缩行程", "rebound travel": "回弹行程", "motion ratio": "悬架运动比",
+    "third spring": "第三弹簧", "static position": "静态位置",
+    "weight distribution": "轴荷分配", "g force": "G 值", "lateral g": "横向 G 值",
+    "longitudinal g": "纵向 G 值", "gravitational acceleration": "重力加速度",
+    "lift and coast": "收油滑行", "push to pass": "超车增压", "pace notes": "路书",
+    "average pace": "平均圈速", "laptime pace": "圈速节奏", "lap time": "圈速",
+    "lap difference": "圈数差", "time gap": "时间差", "same lap": "同圈",
+    "laps ahead": "领先圈数", "laps behind": "落后圈数", "last lap": "上一圈",
+    "best lap": "最佳圈", "current lap": "当前圈", "valid lap": "有效圈", "invalid lap": "无效圈",
+    "personal best": "个人最佳圈速", "theoretical best": "理论最佳圈速",
+    "session best": "本场最佳圈速", "stint best": "本段最佳圈速",
+    "stint laps": "本段圈数", "stint last laps": "上一段圈数", "last stint": "上一行驶段",
+    "stint history": "行驶段记录", "stint consistency": "本段圈速稳定性",
+    "sector best": "最佳计时段成绩", "sector time": "计时段用时",
+    "speed trap": "测速点", "speed limiter": "维修区限速器", "distance into lap": "本圈已行驶距离",
+    "class field": "组别参赛车辆", "session personal best": "个人本场最佳圈速",
+    "pit stop": "进站", "pit stops": "进站次数", "pit lane": "维修区通道",
+    "pit timer": "进站计时", "pit time": "进站耗时", "pit request": "进站请求",
+    "pit requests": "进站请求", "requested pitstop": "请求进站后",
+    "pit status": "进站状态", "pit entry": "进站入口", "pit exit": "出站出口",
+    "pit in": "进站", "pit out": "出站", "in pit": "在维修区",
+    "pit closed": "维修区关闭", "speeding in pit": "维修区超速",
+    "pitstop count": "进站次数", "pitstop duration": "进站耗时", "pitstop time": "进站耗时",
+    "pitout prediction": "出站位置预测", "formation lap": "编队圈",
+    "safety car": "安全车", "full course yellow": "全赛道黄旗", "slow zone": "慢速区",
+    "drive through": "通过维修区", "stop and go": "停车罚时",
+    "position change": "名次变化", "position in class": "组别名次", "in class": "组别内",
+    "same class": "同组别", "class position": "组别名次", "overall position": "全场名次",
+    "finish order": "冲线顺序", "finish state": "完赛状态", "finish status": "完赛状态",
+    "rubber coverage": "赛道挂胶率", "track wetness": "赛道湿滑程度",
+    "virtual energy": "虚拟能量", "fuel ratio": "燃油/能量消耗比", "fuel bias": "燃油与能量续航圈数差",
+    "fuel capacity": "油箱容量", "fuel consumption": "油耗", "fuel remaining": "剩余油量",
+    "battery drain": "电池耗电量", "battery regen": "电池回收电量", "battery net change": "电池净电量变化",
+    "tc activation": "TC 介入", "abs activation": "ABS 介入", "ffb clipping": "力反馈削波",
+    "decimal places": "小数位数", "font size": "字号", "font color": "文字颜色",
+    "background color": "背景颜色", "display order": "显示顺序", "caption text": "标题文字",
+    "text alignment": "文字对齐", "smoothing samples": "平滑采样数", "update interval": "刷新间隔",
+    "bar gap": "条目间距", "horizontal gap": "水平间距", "vertical gap": "垂直间距",
+    "front left": "左前", "front right": "右前", "rear left": "左后", "rear right": "右后",
 }
 
 for _preset, _label in (("brakes", "刹车"), ("brands", "品牌"), ("classes", "组别"),
@@ -254,11 +433,11 @@ ambient=环境 and=及 animated=动画 arb=防倾杆 area=区域 arrow=箭头 as
 available=可用 axle=车轴 baseline=基准 behind=后车 below=下方 bind=绑定 blue=蓝色
 body=车身 bottoming=触底 break=中断 bump=压缩 by=按 bypass=绕过 calculator=计算器
 calm=无风 capacity=容量 caption=标题 car=车辆 chance=概率 change=变化 charge=充电
-check=检查 classes=组别 classification=分类 cliff=性能骤降 clipping=截幅 closed=关闭
-cold=冷态 collision=碰撞 comments=备注 compass=罗盘 cone=锥形 consistency=一致性
+check=检查 classes=组别 classification=分类 cliff=性能骤降 clipping=削波 closed=关闭
+cold=冷态 collision=碰撞 comments=备注 compass=罗盘 cone=锥形 consistency=圈速稳定性
 constant=常量 cooldown=冷却 coordinates=坐标 countdown=倒计时 course=赛程 coverage=覆盖率
 critical=临界 cross=交叉 cruise=巡航 custom=自定义 cut=切弯 dark=深色 data=数据
-day=白天 debugging=调试 decimal=小数 decreasing=递减 degree=度 deltalast=上圈差值
+day=白天 debugging=调试 decimal=小数 decreasing=递减 degree=度 deltalast=上一圈圈速差
 density=密度 detached=脱落 detail=详情 deviation=偏差 difference=差异 dimension=尺寸
 disqualify=取消资格 distribution=分布 dot=点 double=双 downforce=下压力 drive=驱动
 drop=下降 dry=干地 each=各 early=提前 edge=边缘 elevation=海拔 elms=ELMS empty=空
@@ -289,8 +468,8 @@ puncture=爆胎 qualify=排位 radius=半径 raininess=降雨量 rate=速率 rea
 readings=读数 rebound=回弹 recent=最近 red=红色 redline=红线 reduction=减少
 refill=补充 refilling=补充中 refueling=加油 repairs=维修 requested=已请求 requests=请求
 reserve=预留 restapi=REST接口 rev=转速 rubber=橡胶 safe=安全 safety=安全 same=相同
-sampling=采样 scaled=缩放后 scheduled=计划 section=区段 sectors=分段 selector=选择器
-setup=调教 setups=调教 shape=形状 short=短 shorten=缩短 side=侧 sign=符号 single=单
+sampling=采样 scaled=缩放后 scheduled=计划 section=区段 sectors=计时段 selector=选择器
+setup=调校 setups=调校 shape=形状 short=短 shorten=缩短 side=侧 sign=符号 single=单
 slope=坡度 slower=更慢 source=来源 spacing=间距 spectate=观战 spectating=观战中
 speeding=超速 spot=位置 spring=弹簧 stalling=熄火 start=开始 starting=起始
 stationary=静止 steep=陡坡 steer=转向 step=步长 stopped=已停止 storm=暴雨
@@ -298,10 +477,10 @@ straight=直道 strategy=策略 strength=强度 strong=强 styling=样式 suffix
 sunlight=日照 sunrise=日出 sunset=日落 swap=交换 symbol=符号 symmetric=对称
 synchronization=同步 system=系统 tail=尾部 tank=油箱 testday=测试 thickness=厚度
 third=第三 through=通过 timer=计时器 tinypedal=TinyPedal to=至 totaled=全损 trace=轨迹
-trailing=尾随 transient=瞬态 trap=测速点 trend=趋势 turning=转弯 type=类型 udp=UDP
+trailing=输入曲线 transient=瞬态 trap=测速点 trend=趋势 turning=转弯 type=类型 udp=UDP
 under=低于 understeer=转向不足 unfiltered=未滤波 unsprung=簧下 updates=更新
 upper=上限 uppercase=大写 url=URL usage=用量 vehicles=车辆 version=版本 very=很
-view=视图 viewer=查看器 virtual=虚拟 vr=VR warmup=暖胎 wet=湿地 wheelbase=轴距
+view=视图 viewer=查看器 virtual=虚拟 vr=VR warmup=热身 wet=湿地 wheelbase=轴距
 wheels=车轮 while=期间 wiper=雨刷 without=不含 yaw=横摆 yellow=黄色
 enable=启用 show=显示 hide=隐藏 auto=自动 global=全局 default=默认
 update=更新 interval=间隔 idle=空闲 minimum=最小 maximum=最大 active=活动
@@ -315,17 +494,17 @@ brake=刹车 braking=制动 bias=平衡 pressure=压力 temperature=温度 wear=
 tyre=轮胎 wheel=车轮 engine=发动机 motor=电机 electric=电动 battery=电池
 fuel=燃油 energy=能量 consumption=消耗 delta=差值 best=最佳 last=上次 current=当前
 lap=单圈 laps=圈数 laptime=圈速 time=时间 timing=计时 elapsed=已用 remaining=剩余
-sector=分段 session=会话 stint=驾驶段 history=历史 driver=驾驶者 vehicle=车辆
+sector=计时段 session=场次 stint=行驶段 history=历史 driver=车手 vehicle=车辆
 class=组别 brand=品牌 model=型号 speed=速度 acceleration=加速度 force=力 torque=扭矩
 steering=转向 throttle=油门 clutch=离合 pedal=踏板 suspension=悬架 travel=行程
-deflection=压缩量 load=负载 camber=外倾角 toe=束角 slip=滑移 angle=角度 ratio=比率
+deflection=压缩量 load=载荷 camber=外倾角 toe=束角 slip=滑移 angle=角度 ratio=比率
 track=赛道 map=地图 distance=距离 length=长度 progress=进度 heading=航向 navigation=导航
-relative=相对位置 rivals=对手 standings=排名 radar=雷达 traffic=交通 flag=旗号
+relative=相对位置 rivals=对手 standings=排名 radar=雷达 traffic=车流 flag=旗号
 pit=维修区 stop=停车 stops=停车次数 estimate=估计 request=请求 limiter=限速器
-qualifying=排位赛 qualification=排位 race=比赛 finish=完赛 status=状态 penalty=处罚
-damage=损伤 integrity=完整度 friction=摩擦 circle=圆 roll=侧倾 rake=前后倾差
+qualifying=排位赛 qualification=排位 race=正赛 finish=完赛 status=状态 penalty=处罚
+damage=损伤 integrity=完整度 friction=摩擦 circle=圆 roll=侧倾 rake=前倾
 ride=车身 water=冷却液 oil=机油 turbo=涡轮 exhaust=排气
-rotation=转动 range=范围 raw=原始 filtered=滤后 smoothing=平滑 samples=样本
+rotation=转动 range=范围 raw=原始 filtered=滤波后 smoothing=平滑 samples=样本
 value=数值 warning=警告 threshold=阈值 limit=上限 scale=比例 factor=系数
 display=显示 order=顺序 row=行 column=列 gap=间隔 grid=网格 snap=吸附
 locked=已锁定 primary=首选 backup=备份 settings=设置 config=配置 setting=设置
@@ -335,15 +514,15 @@ character=字符 encoding=编码 connection=连接 timeout=超时 retry=重试 d
 host=主机 port=端口 memory=内存 prefix=前缀 process=进程 id=ID override=覆盖
 player=玩家 index=索引 state=状态 detection=检测 failure=故障 reset=重置
 speedometer=速度表 instrument=仪表 rpm=RPM led=LED drs=DRS abs=ABS tc=TC
-onboard=车载 differential=差速器 deltabest=最佳圈差值 statistics=统计 stats=统计
-ffb=FFB gain=增益 zero=零 input=输入 output=输出
+onboard=车载 differential=差速器 deltabest=最佳圈速差 statistics=统计 stats=统计
+ffb=力反馈 gain=增益 zero=零 input=输入 output=输出
 unit=单位 meter=米 meters=米 second=秒 seconds=秒 percent=百分比 fraction=比例
 format=格式 precision=精度 decimals=小数位 digits=位数 round=取整
-clock=时钟 wind=风 direction=方向 weather=天气 rain=雨 wetness=湿度
+clock=时钟 wind=风 direction=方向 weather=天气 rain=雨 wetness=湿滑程度
 average=平均 total=总计 number=数量 count=计数 target=目标 reference=参考
 line=线条 outline=轮廓 marker=标记 indicator=指示器 bar=条 graph=图表 curve=曲线
 style=样式 opacity=不透明度 transparency=透明度 visible=可见 toggle=切换
-pace=节奏 notes=笔记 pacenotes=路书 playback=播报 volume=音量 sound=音频
+pace=圈速节奏 notes=笔记 pacenotes=路书 playback=播报 volume=音量 sound=音频
 file=文件 folder=文件夹 duration=时长 queue=队列 hotkey=快捷键 key=键
 binding=绑定 shortcut=快捷键 modifier=修饰键 button=按钮 mouse=鼠标
 heatmap=热图 mapping=地图生成 saver=节省 saved=已保存

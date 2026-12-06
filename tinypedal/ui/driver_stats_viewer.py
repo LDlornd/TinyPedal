@@ -118,13 +118,15 @@ class DriverStatsViewer(BaseEditor):
         self.table_stats = QTableWidget(self)
         self.table_stats.setColumnCount(len(self.table_header_key))
         self.table_stats.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table_stats.setHorizontalHeaderLabels([option_label(format_header_key(key)) for key in self.table_header_key])
+        header_labels = [option_label(format_header_key(key), context="driver_stats") for key in self.table_header_key]
+        self.table_stats.setHorizontalHeaderLabels(header_labels)
         self.table_stats.verticalHeader().setVisible(False)
         self.table_stats.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.table_stats.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         for column_index in range(1, len(self.table_header_key)):
             self.table_stats.horizontalHeader().setSectionResizeMode(column_index, QHeaderView.Fixed)
-            self.table_stats.setColumnWidth(column_index, UIScaler.size(5 + (column_index <= 6)))
+            header_width = self.table_stats.fontMetrics().horizontalAdvance(header_labels[column_index]) + UIScaler.pixel(12)
+            self.table_stats.setColumnWidth(column_index, max(UIScaler.size(5 + (column_index <= 6)), header_width))
 
         self.table_stats.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table_stats.customContextMenuRequested.connect(self.open_context_menu)

@@ -75,7 +75,7 @@ def _highlight_invalid(line_edit: QLineEdit, invalid=False):
 
 def _add_output(row: int, column: int, layout: QGridLayout, editor: QWidget, title_text: str, unit_text: str):
     """Add output edit"""
-    layout.addWidget(QLabel(title_text), row, column, 1, 2)
+    layout.addWidget(QLabel(tr(title_text)), row, column, 1, 2)
     layout.addWidget(editor, row + 1, column)
     if unit_text:
         layout.addWidget(QLabel(unit_text), row + 1, column + 1)
@@ -448,11 +448,13 @@ class HistoryPanel(QWidget):
 
         self.table_history = QTableWidget(self)
         self.table_history.setColumnCount(len(self.columns))
-        self.table_history.setHorizontalHeaderLabels([option_label(header) for header in [col["name"] for col in self.columns]])
+        header_labels = [option_label(col["name"], context="fuel_history") for col in self.columns]
+        self.table_history.setHorizontalHeaderLabels(header_labels)
         self.table_history.verticalHeader().setVisible(False)
         self.table_history.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         for idx, col in enumerate(self.columns):
-            self.table_history.setColumnWidth(idx, UIScaler.size(col["width"]))
+            header_width = self.table_history.fontMetrics().horizontalAdvance(header_labels[idx]) + UIScaler.pixel(12)
+            self.table_history.setColumnWidth(idx, max(UIScaler.size(col["width"]), header_width))
 
         table_hori_header = self.table_history.horizontalHeader()
         table_hori_header.setSectionResizeMode(QHeaderView.Fixed)

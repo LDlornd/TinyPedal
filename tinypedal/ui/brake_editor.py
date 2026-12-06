@@ -58,12 +58,14 @@ class BrakeEditor(BaseEditor):
         # Set table
         self.table_brakes = QTableWidget(self)
         self.table_brakes.setColumnCount(len(HEADER_BRAKES))
-        self.table_brakes.setHorizontalHeaderLabels([option_label(header) for header in HEADER_BRAKES])
+        header_labels = [option_label(header) for header in HEADER_BRAKES]
+        self.table_brakes.setHorizontalHeaderLabels(header_labels)
         self.table_brakes.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.table_brakes.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         # Thickness column
         self.table_brakes.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
-        self.table_brakes.setColumnWidth(1, UIScaler.size(7))
+        header_width = self.table_brakes.fontMetrics().horizontalAdvance(header_labels[1]) + UIScaler.pixel(12)
+        self.table_brakes.setColumnWidth(1, max(UIScaler.size(7), header_width))
         # Heatmap column
         self.table_brakes.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
         self.table_brakes.setColumnWidth(2, UIScaler.size(12))
