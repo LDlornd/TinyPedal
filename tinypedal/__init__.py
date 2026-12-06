@@ -135,6 +135,16 @@ def start():
     override_pyside_version(opt_pyside_override)
     os.environ["PYSIDE_OVERRIDE"] = str(opt_pyside_override)
 
+    # Source installs may not expose the bundled plugins in Qt's default search paths.
+    # Resolve after the override so plugins match the selected PySide version.
+    if sys.platform == "win32" and os.getenv("RUN_FROM_SOURCE"):
+        import PySide2
+        from PySide2.QtCore import QCoreApplication
+
+        plugin_path = os.path.join(os.path.dirname(PySide2.__file__), "plugins")
+        if os.path.isdir(plugin_path):
+            QCoreApplication.addLibraryPath(plugin_path)
+
     # Set logger
     global logger
     if logger:  # one time init only

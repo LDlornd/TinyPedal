@@ -20,6 +20,8 @@ py -3.10 -m venv .venv
 .\.venv\Scripts\python.exe run.py
 ```
 
+如果已激活现有的 `.venv310` 环境，可以直接执行 `python .\run.py`，无需重新创建环境。Windows 源码启动会在创建窗口前，将当前所选 PySide 安装目录下的 `plugins` 加入 Qt 插件搜索路径；路径不依赖虚拟环境名称，也不会修改系统环境变量。这样可以处理插件文件存在、但 Qt 默认路径未找到 `qwindows.dll` 的情况。此启动修正仅做静态复核，实际启动由用户验证。
+
 原有游戏仍需按英文 README 配置共享内存或 UDP 接口。叠加层通常需要游戏使用无边框或窗口模式。
 
 LFS 请阅读 [Live for Speed 接入说明](docs/lfs.zh-CN.md)，其中包含可直接填写的游戏配置、数据范围和验证步骤。
