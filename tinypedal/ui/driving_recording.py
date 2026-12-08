@@ -18,6 +18,7 @@
 
 """驾驶数据记录窗口；采样和文件写入由应用级记录器负责。"""
 
+import json
 from pathlib import Path
 
 from PySide2.QtCore import QTimer, Qt, QUrl
@@ -41,7 +42,7 @@ class DrivingRecording(BaseDialog):
         self.setMinimumWidth(UIScaler.size(48))
         options = cfg.user.config["driving_recording"]
 
-        self.driver = QLineEdit(api.read.vehicle.driver_name())
+        self.driver = QLineEdit(cfg.user.config["driving_recording"]["driver_name"] or api.read.vehicle.driver_name())
         self.driver.setMaxLength(200)
         self.comparison = QLineEdit()
         self.comparison.setMaxLength(200)
@@ -94,9 +95,8 @@ class DrivingRecording(BaseDialog):
         buttons = QHBoxLayout()
         for button in (self.start_button, self.stop_button, self.zip_button, open_button, close_button):
             buttons.addWidget(button)
-        info = QLabel(tr(
-            "Recording starts only when requested. Pauses and missing data are not filled with zeros. "
-            "Closing this window or changing the API stops recording."))
+        info = QLabel("此窗口可手动记录并附带调教文件。自动记录由驾驶分析工作区管理。"
+                      "关闭本窗口只结束手动记录，不影响自动记录。暂停和缺失数据不会补零。")
         info.setWordWrap(True)
         layout = QVBoxLayout()
         layout.addWidget(info)
@@ -129,7 +129,8 @@ class DrivingRecording(BaseDialog):
             recorder.start(
                 api.read, api.name, self.folder.text().strip(), self.driver.text(),
                 self.comparison.text(), self.notes.toPlainText(), self.interval.value(),
-                self.setup_file.text().strip(), cfg.api.copy())
+                self.setup_file.text().strip(), cfg.api.copy(),
+                driver_profile=json.loads(cfg.user.config["driving_recording"]["driver_profile_json"]))
             options = cfg.user.config["driving_recording"]
             options["last_output_path"] = self.folder.text().strip()
             options["sampling_interval"] = self.interval.value()
@@ -139,6 +140,8 @@ class DrivingRecording(BaseDialog):
         self.refresh()
 
     def stop_recording(self):
+        cfg.user.config["driving_recording"]["auto_record"] = False
+        cfg.save(config_type=CONFIG.TYPE_CONFIG)
         recorder.stop()
         self.refresh()
 
@@ -182,5 +185,8 @@ class DrivingRecording(BaseDialog):
 
     def closeEvent(self, event):
         self.timer.stop()
-        recorder.stop("window_closed")
+        if recorder.status.active and recorder.status.mode == "manual":
+            cfg.user.config["driving_recording"]["auto_record"] = False
+            cfg.save(config_type=CONFIG.TYPE_CONFIG)
+            recorder.stop("window_closed")
         event.accept()

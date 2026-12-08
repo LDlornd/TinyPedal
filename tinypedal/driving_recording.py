@@ -37,7 +37,7 @@ from pathlib import Path
 
 from .adapter._reader import APIDataReader
 from .constant import API, APP
-from .telemetry_sample import CHANNELS, sample_reader
+from .telemetry_sample import CHANNELS, sample_reader, recording_pit_state
 from .driving_channels import channel_definitions, session_context
 
 logger = logging.getLogger(__name__)
@@ -84,6 +84,11 @@ class RecordingStatus:
     samples: int = 0
     reason: str = ""
     error: str = ""
+    mode: str = "manual"
+
+
+class RecordingNotReady(ValueError):
+    """启动瞬间车辆尚未出站或遥测已消失，可继续等待下一次驾驶。"""
 
 
 class DrivingRecorder:
@@ -95,6 +100,13 @@ class DrivingRecorder:
         self._thread = None
         self._status = RecordingStatus()
         self._stop_reason = ""
+        self._driving_session = None
+        self._session_key = None
+        self._stint_number = 0
+        self._stint_id = ""
+        self._part_number = 0
+        self._stint_start = "mid_session"
+        self._session_elapsed = None
 
     @property
     def status(self) -> RecordingStatus:
@@ -110,9 +122,43 @@ class DrivingRecorder:
         return (read.session.track_name(), read.vehicle.vehicle_model(),
                 read.vehicle.driver_name(), read.vehicle.player_index())
 
+    def end_session(self, reason="session_ended"):
+        """用户结束上层场次；自动记录仍可在下一次驾驶时建立新场次。"""
+        self.stop(reason)
+        self._driving_session = None
+        self._session_key = None
+
+    def _session_metadata(self, read, game, folder, driver, start_reason):
+        source_id = read.session.recording_identifier()
+        key = (str(folder), game, read.session.track_name(), read.vehicle.vehicle_model(), driver, source_id)
+        elapsed = read.session.elapsed()
+        restarted = (game != API.NAME_LFS and self._session_elapsed is not None
+                     and elapsed < self._session_elapsed - 1)
+        if self._session_key != key or self._driving_session is None or restarted or self.status.reason == "session_changed":
+            self._session_key = key
+            self._driving_session = {
+                "driving_session_id": str(uuid.uuid4()),
+                "session_name": f"{key[3]}-{key[2]}-{datetime.now().astimezone():%Y-%m-%d %H:%M:%S %z}",
+                "session_started_utc": utc_now(),
+            }
+            self._stint_number = 0
+        self._session_elapsed = elapsed
+        # 大文件分包属于同一个 stint，不能伪装成一次新的出站。
+        if self.status.reason == "recording_limit" and self._stint_number and start_reason != "pit_exit":
+            self._part_number += 1
+        else:
+            self._stint_number += 1
+            self._stint_id = str(uuid.uuid4())
+            self._part_number = 1
+            self._stint_start = start_reason
+        return {**self._driving_session, "stint_number": self._stint_number,
+                "stint_id": self._stint_id, "stint_part": self._part_number,
+                "stint_start": self._stint_start, "source_recording_session": source_id}
+
     def start(self, read: APIDataReader, game: str, folder: str, driver: str,
               comparison: str, notes: str, interval_ms: int = 20, setup_file: str = "",
-              api_config: dict | None = None, driver_profile: dict | None = None):
+              api_config: dict | None = None, mode: str = "manual",
+              driver_profile: dict | None = None, start_reason: str = "mid_session"):
         """显式开始一轮记录；原始调教文件只读，可选复制到独立输出目录。"""
         if self._thread is not None and self._thread.is_alive():
             raise ValueError("A recording is already running")
@@ -122,12 +168,18 @@ class DrivingRecorder:
             raise ValueError("Please choose an output folder")
         if not 10 <= interval_ms <= 1000:
             raise ValueError("Sampling interval must be 10..1000 ms")
+        if mode not in ("manual", "automatic"):
+            raise ValueError("Unknown recording mode")
         if driver_profile is not None and not isinstance(driver_profile, dict):
             raise ValueError("驾驶档案必须是 JSON 对象。")
         json.dumps(driver_profile, allow_nan=False)
         first_frame = sample_reader(read, game)
         if first_frame is None:
-            raise ValueError("No active telemetry. Start driving and check the API settings.")
+            raise RecordingNotReady("No active telemetry. Start driving and check the API settings.")
+        if recording_pit_state(read, first_frame) is True:
+            raise RecordingNotReady("车辆仍在维修区，请出站后开始记录。")
+        if start_reason not in ("mid_session", "pit_exit"):
+            raise ValueError("未知 stint 开始原因。")
         context = self._context(read)
         setup_data = None
         if setup_file:
@@ -144,8 +196,9 @@ class DrivingRecorder:
         bundle = parent / ("drive_" + stamp + "_" + uuid.uuid4().hex[:8])
         bundle.mkdir()
         metadata = {
+            **self._session_metadata(read, game, parent, driver.strip(), start_reason),
             "schema_version": 2, "app_version": APP.VERSION, "game": game,
-            "session_id": str(uuid.uuid4()),
+            "session_id": str(uuid.uuid4()), "recording_mode": mode,
             "api_version": read.state.version(),
             "started_utc": utc_now(), "ended_utc": None, "status": "recording",
             "driver": driver.strip(), "comparison_label": comparison.strip(), "notes": notes,
@@ -191,7 +244,7 @@ class DrivingRecorder:
         (bundle / "README.txt").write_text(BUNDLE_README, encoding="utf-8")
         self._event.clear()
         self._stop_reason = ""
-        self._update(active=True, folder=str(bundle), samples=0, reason="", error="")
+        self._update(active=True, folder=str(bundle), samples=0, reason="", error="", mode=mode)
         self._thread = threading.Thread(
             target=self._record, args=(read, game, bundle, metadata, context, interval_ms / 1000),
             name="Driving recorder", daemon=True)
@@ -226,6 +279,7 @@ class DrivingRecorder:
         last_flush = started
         last_context_time = started
         last_context = metadata["initial_conditions"]
+        last_fresh = started
         source_intervals = []
         state_previous = {}
         try:
@@ -250,6 +304,10 @@ class DrivingRecorder:
                         reason = "recording_limit"
                         event(reason)
                         break
+                    if metadata["recording_mode"] == "automatic" and poll_time - last_fresh > 30:
+                        reason = "telemetry_timeout"
+                        event(reason)
+                        break
                     if poll_time - last_flush >= 1:
                         samples.flush()
                         if samples.tell() >= MAX_RECORDING_BYTES:
@@ -258,6 +316,14 @@ class DrivingRecorder:
                             break
                         last_flush = poll_time
                     frame = sample_reader(read, game)
+                    if recording_pit_state(read, frame) is True:
+                        reason = "pit_entered"
+                        event(reason)
+                        break
+                    if read.session.recording_identifier() != metadata["source_recording_session"]:
+                        reason = "session_changed"
+                        event(reason)
+                        break
                     if frame is None:
                         if not inactive:
                             inactive = True
@@ -265,6 +331,13 @@ class DrivingRecorder:
                         pending_break = True
                         continue
                     context = self._context(read)
+                    session_elapsed = read.session.elapsed()
+                    if (game != API.NAME_LFS and self._session_elapsed is not None
+                            and session_elapsed < self._session_elapsed - 1):
+                        reason = "session_changed"
+                        event(reason)
+                        break
+                    self._session_elapsed = session_elapsed
                     # 短暂丢失仪表时 LFS 无法确认车型，不据此推断换车。
                     if (context[0] != initial_context[0] or
                         context[2:] != initial_context[2:] or
@@ -279,6 +352,7 @@ class DrivingRecorder:
                         duplicate_count += 1
                         continue
                     now = time.monotonic()
+                    last_fresh = now
                     if now - last_context_time >= 1:
                         current_context = session_context(read, game)
                         initial_id = metadata["session_identifier_at_start"]
@@ -350,6 +424,7 @@ class DrivingRecorder:
         finally:
             metadata.update(ended_utc=utc_now(), status="failed" if error_text else "completed",
                             stop_reason=reason, error=error_text, sample_count=count,
+                            stint_end="pit_entry" if reason == "pit_entered" else reason,
                             elapsed_s=time.monotonic() - started)
             try:
                 if (bundle / "samples.csv").is_file():

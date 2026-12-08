@@ -106,6 +106,20 @@ def _number(value, temperature: bool = False):
     return value
 
 
+def recording_pit_state(read: APIDataReader, frame: TelemetryFrame | None):
+    """只用已知状态判断边界；回车库后即使物理帧停止也可结束记录。"""
+    if frame is not None:
+        pits, garage = frame.channels.get("in_pits"), frame.channels.get("in_garage")
+        if pits == 1 or garage == 1:
+            return True
+        if pits == 0:
+            return False
+        return None
+    if read.vehicle.in_pits() or read.vehicle.in_garage():
+        return True
+    return None
+
+
 def sample_reader(read: APIDataReader, game: str) -> TelemetryFrame | None:
     """优先使用适配器的完整快照；其余游戏复用现有读取方法。"""
     if read.capture is not None:

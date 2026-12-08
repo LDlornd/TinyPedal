@@ -325,6 +325,10 @@ class Session(ABC):
     def identifier(self) -> tuple[int, int, int]:
         """Identify session"""
 
+    def recording_identifier(self) -> int:
+        """用于关联连续驾驶段的场次标识，不包含圈数和运行时间。"""
+        return self.identifier()[0]
+
     @abstractmethod
     def elapsed(self) -> float:
         """Session elapsed time (seconds)"""

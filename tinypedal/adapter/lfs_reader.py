@@ -370,6 +370,9 @@ class Session(_reader.Session, DataAdapter):
     def identifier(self) -> tuple[int, int, int]:
         return self.source.snapshot().generation, int(self.elapsed()), 0
 
+    def recording_identifier(self) -> int:
+        return self.source.snapshot().race.session_generation
+
     def elapsed(self) -> float:
         return self.sim.time_ms / 1000
 

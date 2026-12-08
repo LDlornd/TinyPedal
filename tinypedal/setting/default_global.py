@@ -114,6 +114,9 @@ GLOBAL_DEFAULT = {
     "driving_recording": {
         "last_output_path": paths.default_data_path("telemetry/"),
         "sampling_interval": 20,
+        "auto_record": True,
+        "driver_name": "",
+        "driver_profile_json": '{"goal":"提高稳定性","device":"","notes":""}',
     },
     "track_map_viewer": {
         "show_dark_background": True,

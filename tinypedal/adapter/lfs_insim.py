@@ -65,6 +65,7 @@ class RaceState:
     split_time: float = 0.0
     last_sector: float = 0.0
     in_pits: bool = False
+    session_generation: int = 0
 
 
 def parse_track(packet: bytes) -> str:
@@ -181,15 +182,16 @@ class TrackReader:
                     if track != last_track:
                         last_track = track
                         self._reset_cars()
-                        self._reset_race()
+                        self._reset_race(new_session=True)
                         connection.sendall(REQUEST_PLAYERS)
                     self._publish(track, "" if track else "waiting for track")
                 else:
                     self._read_race(packet)
 
-    def _reset_race(self, player_id: int = 0, in_pits: bool = False):
+    def _reset_race(self, player_id: int = 0, in_pits: bool = False, new_session: bool = False):
         self._race = RaceState(generation=self._race.generation + 1,
-                               player_id=player_id, in_pits=in_pits)
+                               player_id=player_id, in_pits=in_pits,
+                               session_generation=self._race.session_generation + int(new_session))
         self._publish_race(self._race)
 
     def _reset_cars(self):
@@ -276,9 +278,9 @@ class TrackReader:
             raise ValueError(f"Invalid InSim race packet {kind}: {len(packet)} bytes")
         self._read_cars(packet)
         if kind == 3 and packet[3] in (11, 12):  # TINY_REN / TINY_CLR
-            self._reset_race()
+            self._reset_race(new_session=True)
         elif kind == 17 and packet[2] == 0:  # IS_RST, unsolicited race restart
-            self._reset_race(self._race.player_id)
+            self._reset_race(self._race.player_id, new_session=True)
         elif kind == 21 and not packet[5] & 6:  # IS_NPL: neither AI nor remote
             in_pits = bool(struct.unpack_from("<H", packet, 6)[0] & 256)
             if packet[3] != self._race.player_id or packet[2] == 0:

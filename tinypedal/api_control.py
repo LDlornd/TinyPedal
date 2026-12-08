@@ -111,7 +111,7 @@ class APIControl:
 
     def stop(self):
         """Stop API"""
-        recorder.stop("api_stopped")
+        recorder.end_session("api_stopped")
         logger.info("DISCONNECTING: %s API (%s)", self._api.NAME, self.read.state.version())
         self._api.stop()
         logger.info("DISCONNECTED: %s API", self._api.NAME)
