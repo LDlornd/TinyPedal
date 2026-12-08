@@ -118,7 +118,7 @@ class DrivingRecording(BaseDialog):
 
     def choose_setup(self):
         selected, _ = QFileDialog.getOpenFileName(
-            self, tr("Optional setup file"), "", "Setup (*.set *.svm)")
+            self, tr("Optional setup file"), "", "Setup (*.set *.svm *.json)")
         if selected:
             self.setup_file.setText(selected)
 

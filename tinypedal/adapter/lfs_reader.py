@@ -153,6 +153,12 @@ class State(_reader.State, DataAdapter):
             "raw_heading_rad": sim.heading,
             "raw_pitch_rad": sim.pitch,
             "raw_roll_rad": sim.roll,
+            "track_length_m": length if length > 0 else None,
+            "sector_index": snapshot.race.sector_index if snapshot.race.player_id else None,
+            "in_pits": snapshot.race.in_pits if snapshot.race.player_id else None,
+            "steering_range_deg": self.source.config["steering_range"] or None,
+            "turbo_pressure_pa": gauge.turbo_bar * 100000 if gauge else None,
+            "oil_pressure_pa": gauge.oil_pressure_bar * 100000 if gauge else None,
         }
         for index, axis in enumerate(("x", "y", "z")):
             values[f"raw_position_{axis}_m"] = sim.position[index]

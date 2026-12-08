@@ -1074,6 +1074,11 @@ class Vehicle(_reader.Vehicle, DataAdapter):
         """Vertical axis position (meters) related to world plane"""
         return rmnan(self.shmm.lmuTeleVeh(index).mPos.y)  # in LMU coord system
 
+    def track_position(self, index: int | None = None) -> tuple[float | None, float | None]:
+        """同一计分快照中的横向位置与本侧近似边缘，不是完整赛道几何。"""
+        vehicle = self.shmm.lmuScorVeh(index)
+        return vehicle.mPathLateral, vehicle.mTrackEdge
+
     def acceleration_lateral(self, index: int | None = None) -> float:
         """Lateral acceleration (m/s^2)"""
         return rmnan(self.shmm.lmuTeleVeh(index).mLocalAccel.x)  # X in LMU coord system

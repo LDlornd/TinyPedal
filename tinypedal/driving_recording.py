@@ -38,6 +38,7 @@ from pathlib import Path
 from .adapter._reader import APIDataReader
 from .constant import API, APP
 from .telemetry_sample import CHANNELS, sample_reader
+from .driving_channels import channel_definitions, session_context
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,8 @@ RECORD_FIELDS = {
 }
 FIELDS = (*RECORD_FIELDS, *CHANNELS)
 MAX_SETUP_BYTES = 16 * 1024 * 1024
+MAX_RECORDING_SAMPLES = 450000
+MAX_RECORDING_BYTES = 480 * 1024 * 1024
 
 
 def utc_now() -> str:
@@ -109,7 +112,7 @@ class DrivingRecorder:
 
     def start(self, read: APIDataReader, game: str, folder: str, driver: str,
               comparison: str, notes: str, interval_ms: int = 20, setup_file: str = "",
-              api_config: dict | None = None):
+              api_config: dict | None = None, driver_profile: dict | None = None):
         """显式开始一轮记录；原始调教文件只读，可选复制到独立输出目录。"""
         if self._thread is not None and self._thread.is_alive():
             raise ValueError("A recording is already running")
@@ -119,14 +122,18 @@ class DrivingRecorder:
             raise ValueError("Please choose an output folder")
         if not 10 <= interval_ms <= 1000:
             raise ValueError("Sampling interval must be 10..1000 ms")
-        if sample_reader(read, game) is None:
+        if driver_profile is not None and not isinstance(driver_profile, dict):
+            raise ValueError("驾驶档案必须是 JSON 对象。")
+        json.dumps(driver_profile, allow_nan=False)
+        first_frame = sample_reader(read, game)
+        if first_frame is None:
             raise ValueError("No active telemetry. Start driving and check the API settings.")
         context = self._context(read)
         setup_data = None
         if setup_file:
             setup_path = Path(setup_file)
-            if setup_path.suffix.lower() not in (".set", ".svm"):
-                raise ValueError("Select a .set or .svm setup file")
+            if setup_path.suffix.lower() not in (".set", ".svm", ".json"):
+                raise ValueError("Select a .set, .svm or .json setup file")
             with setup_path.open("rb") as stream:
                 setup_data = stream.read(MAX_SETUP_BYTES + 1)
             if len(setup_data) > MAX_SETUP_BYTES:
@@ -137,7 +144,8 @@ class DrivingRecorder:
         bundle = parent / ("drive_" + stamp + "_" + uuid.uuid4().hex[:8])
         bundle.mkdir()
         metadata = {
-            "schema_version": 1, "app_version": APP.VERSION, "game": game,
+            "schema_version": 2, "app_version": APP.VERSION, "game": game,
+            "session_id": str(uuid.uuid4()),
             "api_version": read.state.version(),
             "started_utc": utc_now(), "ended_utc": None, "status": "recording",
             "driver": driver.strip(), "comparison_label": comparison.strip(), "notes": notes,
@@ -147,10 +155,22 @@ class DrivingRecorder:
             "session_identifier_at_start": list(read.session.identifier()) if game != API.NAME_LFS else None,
             "wheel_order": ["fl", "fr", "rl", "rr"],
             "lap_source": "insim_with_distance_fallback" if game == API.NAME_LFS else "game_lap_counter",
-            "fields": {name: {"unit": unit, "description": description}
-                       for name, (unit, description) in {**RECORD_FIELDS, **CHANNELS}.items()},
+            "fields": {**{name: {"unit": unit, "description": description}
+                          for name, (unit, description) in RECORD_FIELDS.items()},
+                       **channel_definitions(CHANNELS, game)},
             "capture_consistency": "atomic_physics_snapshot" if read.capture else "sequential_adapter_reads",
             "setup_file": None,
+            "initial_conditions": session_context(read, game),
+            "driver_profile": driver_profile or {},
+            "driver_profile_source": "manual",
+            "coordinate_convention": "adapter_native; compare only within the same game",
+            "quality_contract": {
+                "missing": "empty CSV cell; no zero fill",
+                "interpolation": "none",
+                "source": "adapter-derived; see channel description and game capabilities",
+                "lfs_auxiliary_max_skew_ms": 250 if game == API.NAME_LFS else None,
+                "temperature_regions": "inner/center/outer in adapter order",
+            },
             "manual_lfs_settings": {
                 key: api_config[key] for key in
                 ("track_name", "driver_name", "track_length", "steering_range", "engine_rpm_max", "fuel_capacity")
@@ -204,10 +224,16 @@ class DrivingRecorder:
         extrema = {}
         reason, error_text = "user_stopped", ""
         last_flush = started
+        last_context_time = started
+        last_context = metadata["initial_conditions"]
+        source_intervals = []
+        state_previous = {}
         try:
             with (bundle / "samples.csv").open("w", encoding="utf-8-sig", newline="") as samples, (
                 bundle / "events.jsonl"
-            ).open("w", encoding="utf-8") as events:
+            ).open("w", encoding="utf-8") as events, (
+                bundle / "conditions.jsonl"
+            ).open("w", encoding="utf-8") as conditions:
                 writer = csv.DictWriter(samples, fieldnames=FIELDS)
                 writer.writeheader()
 
@@ -220,8 +246,16 @@ class DrivingRecorder:
                 event("started")
                 while not self._event.wait(interval):
                     poll_time = time.monotonic()
+                    if count >= MAX_RECORDING_SAMPLES:
+                        reason = "recording_limit"
+                        event(reason)
+                        break
                     if poll_time - last_flush >= 1:
                         samples.flush()
+                        if samples.tell() >= MAX_RECORDING_BYTES:
+                            reason = "recording_limit"
+                            event(reason)
+                            break
                         last_flush = poll_time
                     frame = sample_reader(read, game)
                     if frame is None:
@@ -245,6 +279,21 @@ class DrivingRecorder:
                         duplicate_count += 1
                         continue
                     now = time.monotonic()
+                    if now - last_context_time >= 1:
+                        current_context = session_context(read, game)
+                        initial_id = metadata["session_identifier_at_start"]
+                        if initial_id is not None and current_context["session_identifier"][0] != initial_id[0]:
+                            reason = "session_changed"
+                            event(reason)
+                            break
+                        if current_context != last_context:
+                            json.dump({"source_time_s": source, "elapsed_s": now - started,
+                                       "context": current_context}, conditions,
+                                      ensure_ascii=False, allow_nan=False)
+                            conditions.write("\n")
+                            conditions.flush()
+                            last_context = current_context
+                        last_context_time = now
                     if inactive:
                         event("telemetry_resumed")
                         inactive = False
@@ -255,6 +304,13 @@ class DrivingRecorder:
                         segment += 1
                         event("discontinuity", segment_index=segment)
                     values = {key: self._clean(frame.channels.get(key)) for key in CHANNELS}
+                    if last_source is not None and not broken and len(source_intervals) < 100000:
+                        source_intervals.append(source - last_source)
+                    for state_key in ("in_pits", "in_garage", "yellow_flag", "penalty_count", "impact_time_s"):
+                        state_value = values.get(state_key)
+                        if state_value is not None and state_previous.get(state_key) != state_value:
+                            event("state_changed", channel=state_key, value=state_value, source_time_s=source)
+                            state_previous[state_key] = state_value
                     distance, lap = values["lap_distance_m"], values["lap_completed"]
                     if count and broken:
                         lap_segment += 1
@@ -263,7 +319,7 @@ class DrivingRecorder:
                             lap_segment += 1
                         elif (game == API.NAME_LFS and lap is None and last_lap is None
                               and not broken and distance is not None and last_distance is not None):
-                            length = metadata["manual_lfs_settings"].get("track_length", 0)
+                            length = values.get("track_length_m") or metadata["manual_lfs_settings"].get("track_length", 0)
                             if ((length > 0 and last_distance > length * 0.8 and distance < length * 0.2) or
                                 (length <= 0 and last_distance > 100 and distance < 50)):
                                 lap_segment += 1
@@ -296,12 +352,21 @@ class DrivingRecorder:
                             stop_reason=reason, error=error_text, sample_count=count,
                             elapsed_s=time.monotonic() - started)
             try:
+                if (bundle / "samples.csv").is_file():
+                    digest = hashlib.sha256()
+                    with (bundle / "samples.csv").open("rb") as source_file:
+                        for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    metadata["samples_sha256"] = digest.hexdigest()
                 save_json(bundle / "summary.json", {
                     "sample_count": count, "duplicate_polls_skipped": duplicate_count,
                     "segment_count": segment + 1 if count else 0,
                     "observed_lap_segments": lap_segment + 1 if count else 0,
                     "available_sample_counts": availability,
                     "ranges": {key: {"min": pair[0], "max": pair[1]} for key, pair in extrema.items()},
+                    "observed_source_hz": len(source_intervals) / sum(source_intervals)
+                    if source_intervals and sum(source_intervals) > 0 else None,
+                    "interval_statistics_sample_count": len(source_intervals),
                 })
                 save_json(bundle / "metadata.json", metadata)
             except OSError as error:

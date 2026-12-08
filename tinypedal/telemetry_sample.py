@@ -24,6 +24,7 @@ import math
 
 from .adapter._reader import APIDataReader, TelemetryFrame
 from .constant import API, DATA
+from .driving_channels import EXTRA_CHANNELS, sample_shared_extra
 
 WHEELS = ("fl", "fr", "rl", "rr")
 
@@ -94,6 +95,9 @@ for _wheel in WHEELS:
             {"rad_s": "rad/s", "n": "N", "kpa": "kPa", "c": "degC"}.get(_unit, _unit), _description)
 
 
+CHANNELS.update(EXTRA_CHANNELS)
+
+
 def _number(value, temperature: bool = False):
     if not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
@@ -153,5 +157,8 @@ def sample_reader(read: APIDataReader, game: str) -> TelemetryFrame | None:
     if game == API.NAME_ACC:
         for wheel in WHEELS:
             values[f"load_{wheel}_n"] = None
+        values["oil_temperature_c"] = None
+        values["fuel_fraction"] = None
+    values.update(sample_shared_extra(read, game))
     values = {key: _number(value, "temperature" in key) for key, value in values.items()}
     return TelemetryFrame(read.timing.elapsed(), read.state.resets(), values)

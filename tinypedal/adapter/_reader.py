@@ -723,6 +723,10 @@ class Vehicle(ABC):
     def position_vertical(self, index: int | None = None) -> float:
         """Vertical axis position (meters) related to world plane"""
 
+    def track_position(self, index: int | None = None) -> tuple[float | None, float | None]:
+        """近似中心路径横向位置与本侧边缘偏移（米）；未提供时返回 None。"""
+        return None, None
+
     @abstractmethod
     def acceleration_lateral(self, index: int | None = None) -> float:
         """Lateral acceleration (m/s^2)"""
