@@ -26,6 +26,7 @@ from typing import Callable
 from PySide2.QtCore import Qt, Slot
 from PySide2.QtWidgets import (
     QApplication,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -38,7 +39,8 @@ from PySide2.QtWidgets import (
 
 import tinypedal
 
-from .. import api, app_signal, cfg, mctrl, wctrl
+from .. import api, app_signal, cfg, mctrl, wctrl, recorder
+from ..automatic_recording import AutomaticRecording
 from ..constant import APP, CONFIG
 from ..i18n import tr
 from ._common import BaseDialog, UIScaler
@@ -50,6 +52,7 @@ from .notification import NotifyBar
 from .pace_notes_view import PaceNotesControl
 from .preset_view import PresetList
 from .spectate_view import SpectateList
+from .driving_workspace import WorkspaceView
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +229,11 @@ class AppWindow(QMainWindow):
         self.set_menu_bar()
 
         # Tab view
-        self.setCentralWidget(TabView(self))
+        self.automatic_recording = AutomaticRecording(api, recorder, cfg, self)
+        self.setCentralWidget(WorkspaceView(TabView(self), self.automatic_recording, self))
+        self.recording_status = QLabel()
+        self.statusBar().addPermanentWidget(self.recording_status)
+        self.automatic_recording.changed.connect(self.refresh_recording_status)
 
         # Tray icon
         self.set_tray_icon()
@@ -291,7 +298,7 @@ class AppWindow(QMainWindow):
     def set_window_state(self):
         """Set initial window state"""
         self.setMinimumSize(UIScaler.size(23), UIScaler.size(36))
-        self.setWindowFlag(Qt.WindowMaximizeButtonHint, False)  # disable maximize
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
 
         if cfg.application["remember_size"]:
             self.resize(
@@ -372,6 +379,8 @@ class AppWindow(QMainWindow):
     def restart_app(self):
         """Restart app"""
         self.save_window_state()
+        self.automatic_recording.close()
+        self.centralWidget().shutdown()
         tinypedal.restart()
 
     @Slot(bool)  # type: ignore[operator]
@@ -381,10 +390,22 @@ class AppWindow(QMainWindow):
             return
         self.closing = True
         self.save_window_state()
+        self.automatic_recording.close()
+        self.centralWidget().shutdown()
         self.__break_signal()
         self.findChild(QSystemTrayIcon).hide()  # workaround tray icon not removed after exited
         tinypedal.close()
         QApplication.quit()
+
+    def refresh_recording_status(self):
+        status = recorder.status
+        if status.active:
+            text = f"● 记录中 · {status.samples} 帧"
+        elif self.automatic_recording.error:
+            text = "记录失败 · 详情见驾驶分析"
+        else:
+            text = "自动记录待命" if cfg.user.config["driving_recording"]["auto_record"] else "记录已停止"
+        self.recording_status.setText(text)
 
     def closeEvent(self, event):
         """Minimize to tray"""

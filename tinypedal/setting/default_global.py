@@ -117,6 +117,9 @@ GLOBAL_DEFAULT = {
         "auto_record": True,
         "driver_name": "",
         "driver_profile_json": '{"goal":"提高稳定性","device":"","notes":""}',
+        "ai_endpoint": "",
+        "ai_model": "",
+        "ai_key_env": "",
     },
     "track_map_viewer": {
         "show_dark_background": True,
