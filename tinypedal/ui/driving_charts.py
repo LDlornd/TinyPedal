@@ -9,6 +9,8 @@ from PySide2.QtCore import QPointF, QRectF, Qt, Signal
 from PySide2.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide2.QtWidgets import QWidget
 
+from ..driving_analysis import distance_channel
+from ..constant import API
 
 CURRENT_COLOR = "#22C9E5"
 REFERENCE_COLOR = "#F5AF39"
@@ -186,3 +188,217 @@ class TelemetryChart(QWidget):
         painter.setPen(text_color)
         painter.drawText(QRectF(70, self.height() - 20, self.width() - 90, 20), Qt.AlignCenter,
                          f"赛道距离 (m){f'    光标 {self.cursor:.1f} m' if self.cursor is not None else ''}")
+
+
+def map_lap_trace(recording, lap):
+    """两圈共用地图采样：返回距离/X/Y 轨迹及边缘余量，缺口用 None 切断。"""
+    points, edge_samples = [], []
+    is_lfs = recording.metadata.get("game") == API.NAME_LFS
+    distance = distance_channel(recording)
+    stride = max(1, (lap.end - lap.start) // 3000)
+    previous_segment = None
+    for index in range(lap.start, lap.end, stride):
+        segment = recording.value("segment_index", index)
+        x, y, d = (recording.value(name, index) for name in ("map_x_m", "map_y_m", distance))
+        if is_lfs:
+            raw_x, raw_y = (recording.value(name, index) for name in ("raw_position_x_m", "raw_position_y_m"))
+            if raw_x is not None and raw_y is not None:
+                x, y = raw_x, raw_y
+        if (x is None or y is None or d is None or recording.value("break_before", index) == 1
+                or segment != previous_segment):
+            points.append(None)
+        if x is not None and y is not None and d is not None:
+            points.append((d, x, y))
+            edge_samples.append((d, recording.value("track_edge_clearance_m", index)))
+        previous_segment = segment
+    return points, edge_samples
+
+
+class TrackMap(QWidget):
+    cursorChanged = Signal(float)
+    detailsChanged = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(340, 360)
+        self.points = []
+        self.reference_points = []
+        self.cursor = None
+        self.screen_points = []
+        self.reference_screen_points = []
+        self.geometry = None
+        self.show_boundaries = True
+        self.edge_samples = []
+        self.is_lmu = False
+        self.zoom = 1.0
+        self.pan = QPointF()
+        self.drag_position = None
+        self.setToolTip("点击轨迹联动遥测光标；滚轮缩放，右键或中键拖动，双击恢复整圈。")
+
+    def set_geometry(self, geometry):
+        self.geometry = geometry
+        self.reset_view()
+
+    def reset_view(self):
+        self.zoom = 1.0
+        self.pan = QPointF()
+        self.update()
+
+    def clear_lap(self):
+        self.points = []
+        self.reference_points = []
+        self.edge_samples = []
+        self.screen_points = []
+        self.reference_screen_points = []
+        self.cursor = None
+        self.is_lmu = False
+        self.detailsChanged.emit("")
+        self.update()
+
+    def set_boundaries_visible(self, visible):
+        self.show_boundaries = visible
+        self.update()
+
+    def set_laps(self, recording, lap, reference=None, reference_lap=None):
+        self.points, self.edge_samples = map_lap_trace(recording, lap)
+        self.reference_points = []
+        self.screen_points = []
+        self.reference_screen_points = []
+        self.is_lmu = recording.metadata.get("game") == API.NAME_LMU
+        if reference is not None and reference_lap is not None:
+            self.reference_points, _ = map_lap_trace(reference, reference_lap)
+        self.cursor = None
+        self.detailsChanged.emit("LMU：移动光标查看车中心到本侧近似边缘的余量。" if self.is_lmu else "")
+        self.update()
+
+    def set_cursor(self, distance):
+        self.cursor = distance
+        if self.is_lmu and self.edge_samples:
+            position, clearance = min(self.edge_samples, key=lambda item: abs(item[0] - distance))
+            detail = (f"最近采样 {position:.1f} m · 本侧近似边缘余量 {clearance:+.2f} m（车中心）"
+                      if clearance is not None else "此处没有边缘余量；旧记录未采集的通道需要重新录制。")
+            self.detailsChanged.emit(detail)
+        self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() in (Qt.MiddleButton, Qt.RightButton):
+            self.drag_position = event.pos()
+        elif event.button() == Qt.LeftButton and (self.screen_points or self.reference_screen_points):
+            point, distance = min(self.screen_points + self.reference_screen_points, key=lambda item:
+                                  (item[0].x() - event.pos().x()) ** 2 + (item[0].y() - event.pos().y()) ** 2)
+            self.set_cursor(distance)
+            self.cursorChanged.emit(distance)
+
+    def mouseMoveEvent(self, event):
+        if self.drag_position is not None:
+            self.pan += QPointF(event.pos() - self.drag_position)
+            self.drag_position = event.pos()
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        self.drag_position = None
+
+    def mouseDoubleClickEvent(self, event):
+        self.reset_view()
+
+    def wheelEvent(self, event):
+        if event.angleDelta().y() == 0:
+            return
+        zoom = max(1.0, min(40.0, self.zoom * (1.25 if event.angleDelta().y() > 0 else .8)))
+        ratio = zoom / self.zoom
+        anchor = event.posF() - QPointF(self.width() / 2, self.height() / 2)
+        self.pan = self.pan * ratio + anchor * (1 - ratio)
+        self.zoom = zoom
+        if zoom == 1:
+            self.pan = QPointF()
+        self.update()
+        event.accept()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.fillRect(self.rect(), QColor("#181B20"))
+        painter.setPen(QColor("#EEEEEE"))
+        has_boundaries = self.geometry is not None and self.show_boundaries
+        painter.drawText(10, 20, "白：赛道边界 · 青：当前圈 · 橙虚线：参考圈" if has_boundaries
+                         else "青：当前圈 · 橙虚线：参考圈")
+        points = [point for trace in (self.points, self.reference_points) for point in trace if point]
+        self.screen_points = []
+        self.reference_screen_points = []
+        geometry_points = [point for section in self.geometry.sections
+                           for line in (section.left, section.right)
+                           for point in line] if has_boundaries else []
+        if not points and not geometry_points:
+            painter.drawText(self.rect(), Qt.AlignCenter, "无位置数据")
+            return
+        bounds = [(point[1], point[2]) for point in points] + geometry_points
+        xs, ys = [point[0] for point in bounds], [point[1] for point in bounds]
+        low_x, low_y, high_y = min(xs), min(ys), max(ys)
+        width, height = max(1, max(xs) - low_x), max(1, max(ys) - low_y)
+        scale = min((self.width() - 30) / width, (self.height() - 55) / height)
+        offset_x = (self.width() - width * scale) / 2
+        offset_y = 35 + (self.height() - 55 - height * scale) / 2
+
+        def screen_point(x, y):
+            center = QPointF(self.width() / 2, self.height() / 2)
+            # 世界 Y 向上，屏幕 Y 向下；边界和两圈轨迹统一在这里转换。
+            base = QPointF(offset_x + (x - low_x) * scale, offset_y + (high_y - y) * scale)
+            return center + (base - center) * self.zoom + self.pan
+
+        painter.save()
+        painter.setClipRect(QRectF(0, 30, self.width(), self.height() - 30))
+        if has_boundaries:
+            for section in self.geometry.sections:
+                area = QPainterPath()
+                # 环形道路用两个闭环挖出中间区域，避免把整个赛道内部涂满。
+                if section.closed:
+                    area.setFillRule(Qt.OddEvenFill)
+                    for line in (section.left, section.right):
+                        area.moveTo(screen_point(*line[0]))
+                        for point in line[1:]:
+                            area.lineTo(screen_point(*point))
+                        area.closeSubpath()
+                else:
+                    outline = section.left + list(reversed(section.right))
+                    area.moveTo(screen_point(*outline[0]))
+                    for point in outline[1:]:
+                        area.lineTo(screen_point(*point))
+                    area.closeSubpath()
+                painter.fillPath(area, QColor(128, 128, 128, 50))
+                for line in (section.left, section.right):
+                    boundary = QPainterPath()
+                    boundary.moveTo(screen_point(*line[0]))
+                    for point in line[1:]:
+                        boundary.lineTo(screen_point(*point))
+                    if section.closed:
+                        boundary.closeSubpath()
+                    painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
+                    painter.drawPath(boundary)
+        for trace, screen_points, color, dashed in (
+                (self.reference_points, self.reference_screen_points, REFERENCE_COLOR, True),
+                (self.points, self.screen_points, CURRENT_COLOR, False)):
+            path, connected = QPainterPath(), False
+            for point in trace:
+                if point is None:
+                    connected = False
+                    continue
+                distance, x, y = point
+                xy = screen_point(x, y)
+                screen_points.append((xy, distance))
+                if connected:
+                    path.lineTo(xy)
+                else:
+                    path.moveTo(xy)
+                connected = True
+            painter.setPen(QPen(QColor(color), 2.5 if dashed else 2,
+                                Qt.DashLine if dashed else Qt.SolidLine))
+            painter.drawPath(path)
+            if self.cursor is not None and screen_points:
+                distances = [point[1] for point in screen_points]
+                if min(distances) <= self.cursor <= max(distances):
+                    xy, _ = min(screen_points, key=lambda item: abs(item[1] - self.cursor))
+                    painter.setBrush(Qt.NoBrush if dashed else QColor(color))
+                    painter.setPen(QPen(QColor(color), 2))
+                    radius = 7 if dashed else 4
+                    painter.drawEllipse(xy, radius, radius)
+        painter.restore()

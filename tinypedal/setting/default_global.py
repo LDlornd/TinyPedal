@@ -113,6 +113,7 @@ GLOBAL_DEFAULT = {
     },
     "driving_recording": {
         "last_output_path": paths.default_data_path("telemetry/"),
+        "lfs_install_path": "",
         "sampling_interval": 20,
         "auto_record": True,
         "driver_name": "",

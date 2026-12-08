@@ -6,9 +6,10 @@ from __future__ import annotations
 import bisect
 import math
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from .driving_data import Recording, parse_setup
+from .driving_data import Recording, parse_setup, write_lap_bundle
+from .driving_recording import utc_now
 
 ANALYSIS_VERSION = 1
 
@@ -163,6 +164,31 @@ def setup_for_lap(recording, lap):
     if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
         return parse_setup("\n".join(lines).encode("utf-8"), ".svm")
     return recording.setup_parameters
+
+
+def export_lap(recording: Recording, lap: Lap, filename: str) -> str:
+    """导出所选圈及分析所用的状态、条件和调教快照，不重新切圈或重采样。"""
+    metadata = recording.metadata
+    details = {
+        "export_format": "tinypedal_single_lap_csv", "export_version": 1,
+        "exported_utc": utc_now(),
+        **{key: metadata.get(key) for key in (
+            "session_name", "driving_session_id", "game", "track", "vehicle", "stint_number")},
+        "lap": asdict(lap), "lap_status": lap.status,
+        "source_recording_folder": recording.path,
+        "source_samples_sha256": recording.samples_sha256,
+        "source_sample_start_inclusive": lap.start, "source_sample_end_exclusive": lap.end,
+        "source_time_start_s": recording.value("source_time_s", lap.start),
+        "source_time_last_sample_s": recording.value("source_time_s", lap.end - 1),
+        "data_handling": "Original CSV header and sample bytes preserved; no resampling, interpolation, "
+                         "smoothing, renumbering or timestamp normalization.",
+        "fields": metadata.get("fields", {}),
+        "conditions_at_lap_start": conditions_for_lap(recording, lap),
+        "setup_parameters_at_lap_start": setup_for_lap(recording, lap),
+        "source_metadata": metadata, "source_warnings": recording.warnings,
+        "source_conditions": recording.conditions, "source_events": recording.events,
+    }
+    return write_lap_bundle(recording, lap.start, lap.end, details, filename)
 
 
 def comparison_conditions(current, reference, current_lap=None, reference_lap=None):

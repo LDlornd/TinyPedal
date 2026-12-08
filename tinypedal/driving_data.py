@@ -399,6 +399,77 @@ def export_recording(path: str, filename: str) -> str:
     return str(destination)
 
 
+def write_lap_bundle(recording: Recording, start: int, end: int, metadata: dict, filename: str) -> str:
+    """按已分析的采样范围导出原始 CSV，校验成功后才替换目标 ZIP。"""
+    if recording.metadata.get("status") == "recording":
+        raise ValueError("请先停止记录，再导出单圈。")
+    if not 0 <= start < end <= recording.count:
+        raise ValueError("单圈采样范围无效，请重新选择圈次。")
+    source = Path(recording.path).resolve()
+    destination = Path(filename).expanduser().resolve()
+    if (destination.suffix.lower() != ".zip" or destination == source
+            or (source.is_dir() and source in destination.parents)):
+        raise ValueError("请将单圈另存为原记录目录以外的 .zip 文件。")
+    with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".tmp", delete=False) as temporary:
+        temp_path = Path(temporary.name)
+    try:
+        with bundle_files(recording.path) as (files, open_file), zipfile.ZipFile(
+            temp_path, "w", zipfile.ZIP_DEFLATED
+        ) as output:
+            source_digest, lap_digest = hashlib.sha256(), hashlib.sha256()
+            row_bytes = []
+            with open_file("samples.csv") as stream, output.open("samples.csv", "w") as target:
+                def lines():
+                    for line_index, raw in enumerate(stream):
+                        source_digest.update(raw)
+                        row_bytes.append(raw)
+                        yield raw.decode("utf-8-sig" if line_index == 0 else "utf-8")
+
+                reader = csv.reader(lines())
+                headers = next(reader, None)
+                if not headers:
+                    raise ValueError("源 CSV 缺少表头。")
+                header = b"".join(row_bytes)
+                target.write(header)
+                lap_digest.update(header)
+                row_bytes.clear()
+                count = 0
+                for row in reader:
+                    if not row:
+                        row_bytes.clear()
+                        continue
+                    if start <= count < end:
+                        raw = b"".join(row_bytes)
+                        target.write(raw)
+                        lap_digest.update(raw)
+                    row_bytes.clear()
+                    count += 1
+                if count != recording.count or source_digest.hexdigest() != recording.samples_sha256:
+                    raise ValueError("源 CSV 已发生变化，请重新载入记录后导出。")
+            details = dict(metadata, csv_file="samples.csv", csv_sha256=lap_digest.hexdigest(),
+                           sample_count=end - start, column_count=len(headers))
+            output.writestr("lap.metadata.json", json.dumps(
+                details, ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8"))
+            setup = recording.metadata.get("setup_file")
+            if isinstance(setup, dict):
+                name = setup.get("name")
+                if (isinstance(name, str) and name in files
+                        and name not in ("samples.csv", "lap.metadata.json")
+                        and Path(name).name == name):
+                    with open_file(name) as stream:
+                        raw = stream.read(MAX_JSON_BYTES + 1)
+                    if len(raw) > MAX_JSON_BYTES:
+                        raise ValueError("附带调教文件过大，未导出。")
+                    if setup.get("sha256") and hashlib.sha256(raw).hexdigest() != setup["sha256"]:
+                        raise ValueError("附带调教文件校验失败，未导出。")
+                    output.writestr(name, raw)
+        os.replace(temp_path, destination)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+    return str(destination)
+
+
 def write_bundle(path, destination, metadata):
     """导入和分享使用同一份白名单打包逻辑，完成后才替换目标文件。"""
     with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".tmp", delete=False) as temporary:
