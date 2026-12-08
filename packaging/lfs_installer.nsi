@@ -5,7 +5,7 @@ SetCompressor /SOLID lzma
 !include "x64.nsh"
 
 !ifndef RELEASE_TAG
-!define RELEASE_TAG "20261122"
+!define RELEASE_TAG "20261208"
 !endif
 !ifndef RELEASE_DIR
 !error "RELEASE_DIR must point to a prepared release folder"
@@ -17,14 +17,14 @@ Name "${APP_NAME} 中文版"
 OutFile "${RELEASE_DIR}\TinyPedal-LFS-${RELEASE_TAG}-windows-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\TinyPedal-LFS"
 InstallDirRegKey HKCU "Software\TinyPedal-LFS" "InstallDir"
-VIProductVersion "2.53.2.1122"
+VIProductVersion "2.53.2.1208"
 VIAddVersionKey /LANG=2052 "ProductName" "TinyPedal LFS 中文分发版"
 VIAddVersionKey /LANG=2052 "FileDescription" "TinyPedal LFS 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${RELEASE_TAG}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "TinyPedal developers and contributors"
 
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "安装 TinyPedal 的 LFS 中文分发版。程序已包含运行库，无需安装 Python。$\r$\n$\r$\n包含赛道地图、雷达、最佳圈差值及扩展、踏板输入的入门预设。$\r$\n$\r$\n安装前请退出正在运行的 TinyPedal。"
+!define MUI_WELCOMEPAGE_TEXT "安装 TinyPedal 的 LFS 中文分发版。程序已包含运行库，无需安装 Python。$\r$\n$\r$\n新增驾驶分析、参考圈与走线对比、自动记录和单圈导出，并保留 LFS 遥测叠加显示的入门预设。$\r$\n$\r$\n安装前请退出正在运行的 TinyPedal。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\LICENSE.txt"
 !insertmacro MUI_PAGE_DIRECTORY

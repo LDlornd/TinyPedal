@@ -67,6 +67,9 @@ th{background:#eef2f6}li{margin:8px 0}a{color:#1766b5}@media(max-width:700px){ar
     (payload / "使用教程.html").write_text(page, encoding="utf-8")
     shutil.copyfile(draft, payload / "docs" / "lfs-使用教程.xml")
     shutil.copyfile(ROOT / "docs" / "lfs.zh-CN.md", payload / "docs" / "lfs.zh-CN.md")
+    for name in ("driving-data.zh-CN.md", "driving-analysis.zh-CN.md", "driving-analysis-roadmap.zh-CN.md"):
+        shutil.copyfile(ROOT / "docs" / name, payload / "docs" / name)
+    shutil.copytree(ROOT / "docs" / "releases", payload / "docs" / "releases", dirs_exist_ok=True)
     shutil.copyfile(ROOT / "README.zh-CN.md", payload / "README.zh-CN.md")
 
 
@@ -89,9 +92,11 @@ def write_source_archive(payload: Path, release_tag: str) -> None:
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     information = {
         "release": release_tag, "upstream_version": "2.53.2-dev", "platform": "windows-x64",
-        "base_revision": revision, "source_includes_local_changes": True,
+        "base_revision": revision,
+        "source_includes_local_changes": bool(subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip()),
         "python": sys.version.split()[0], "builder": "py2exe 0.13.0.2",
-        "validated_widgets_by_distributor": ["track_map", "radar", "deltabest", "deltabest_extended", "pedal"],
+        "validation": "Packaging and source checks only; this release has not been tested in-game.",
         "personal_data_included": False,
     }
     (payload / "release-info.json").write_text(json.dumps(information, ensure_ascii=False, indent=2) + "\n",

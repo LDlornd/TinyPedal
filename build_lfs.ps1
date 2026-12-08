@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^[0-9]{8}(-[a-z0-9]+)?$')]
-    [string]$ReleaseTag = '20261122',
+    [string]$ReleaseTag = '20261208',
     [string]$TutorialDraft = 'docs/lfs-使用教程.xml'
 )
 
